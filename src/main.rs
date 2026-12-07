@@ -1,164 +1,169 @@
-//! SigmaOS-distribution-release-engineering — CLI over the persistent release store.
+//! SigmaOS-distribution-release-engineering — distro release CLI.
 //!
 //! Commands:
-//!   release add <id> <name> [kind] [detail]
-//!   release list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   show [KEY...]                 os-release values (all if none)
+//!   get <KEY>                     one value
+//!   set <KEY=VAL>...              update /etc/os-release (atomic+.bak)
+//!   validate                      spec-check merged os-release
+//!   version / codename            distro version + codename
+//!   release-add <codename> <ver> <date> <stable|testing|eol> [notes]
+//!   release-rm <codename> <ver>
+//!   releases                      list point releases
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_DISTRIBUTION_RELEASE_ENGINEERING_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/distribution-release-engineering.db`.
+//! Env: SIGMAOS_OS_RELEASE_ETC/USR, SIGMAOS_DISTREL_STATE.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use distribution_release_engineering::{DistributionReleaseEngineering, Event, Release};
+use distribution_release_engineering::{
+    codename, distro_version, get, load, load_registry, remove_release, set, upsert_release,
+    validate, PointRelease, ReleaseStatus,
+};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-distribution-release-engineering: {msg}");
-    ExitCode::FAILURE
+    eprintln!("sigmaos-distrel: {msg}");
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
+fn usage() -> ExitCode {
     eprintln!(
-        "usage: sigmaos-distribution-release-engineering [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 release add <id> <name> [kind] [detail]\n\
-         \x20 release list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
+        "usage: sigmaos-distrel <show|get|set|validate|version|codename|release-add|release-rm|releases> ..."
     );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_DISTRIBUTION_RELEASE_ENGINEERING_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/distribution-release-engineering.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME").ok().map(|h| {
-                PathBuf::from(h).join(".local/state/sigmaos/distribution-release-engineering.db")
-            })
-        })
-        .unwrap_or_else(|| PathBuf::from("distribution-release-engineering.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match DistributionReleaseEngineering::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "release" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_release(Release {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match cmd.as_str() {
+        "show" => match load() {
+            Ok(m) => {
+                if args.len() == 1 {
+                    for (k, v) in &m {
+                        println!("{k}={v}");
+                    }
+                } else {
+                    for k in args.iter().skip(1) {
+                        println!("{}={}", k, m.get(k).cloned().unwrap_or_default());
+                    }
                 }
+                ExitCode::SUCCESS
             }
-            Some("list") => {
-                for it in store.releases() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
+            Err(e) => fail(format!("cannot load os-release: {e}")),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "get" => {
+            let Some(key) = args.get(1) else {
+                return usage();
+            };
+            match get(key) {
+                Ok(v) => {
+                    println!("{v}");
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(format!("get failed: {e}")),
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("releases: {}", store.release_count());
-            println!("events: {}", store.event_count());
         }
+        "set" => {
+            if args.len() < 2 {
+                return usage();
+            }
+            let mut pairs = Vec::new();
+            for kv in args.iter().skip(1) {
+                let Some((k, v)) = kv.split_once('=') else {
+                    return fail(format!("bad KEY=VAL: {kv}"));
+                };
+                pairs.push((k.to_string(), v.to_string()));
+            }
+            match set(&pairs) {
+                Ok(()) => {
+                    println!("updated {} keys", pairs.len());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(format!("set failed: {e}")),
+            }
+        }
+        "validate" => match load() {
+            Ok(m) => {
+                let problems = validate(&m);
+                if problems.is_empty() {
+                    println!("os-release OK ({} keys)", m.len());
+                    ExitCode::SUCCESS
+                } else {
+                    for p in &problems {
+                        eprintln!("problem: {p}");
+                    }
+                    ExitCode::from(1)
+                }
+            }
+            Err(e) => fail(format!("cannot load: {e}")),
+        },
+        "version" => match distro_version() {
+            Ok(v) => {
+                println!("{v}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("version failed: {e}")),
+        },
+        "codename" => match codename() {
+            Ok(c) => {
+                println!("{c}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("codename failed: {e}")),
+        },
+        "release-add" => {
+            let (Some(codename), Some(version), Some(date), Some(status)) =
+                (args.get(1), args.get(2), args.get(3), args.get(4))
+            else {
+                return usage();
+            };
+            let Some(st) = ReleaseStatus::parse(status) else {
+                return fail("status must be stable|testing|eol");
+            };
+            let notes = args.get(5..).map(|s| s.join(" ")).unwrap_or_default();
+            match upsert_release(PointRelease {
+                codename: codename.clone(),
+                version: version.clone(),
+                date: date.clone(),
+                status: st,
+                notes,
+            }) {
+                Ok(()) => {
+                    println!("{codename} {version} recorded");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(format!("release-add failed: {e}")),
+            }
+        }
+        "release-rm" => {
+            let (Some(codename), Some(version)) = (args.get(1), args.get(2)) else {
+                return usage();
+            };
+            match remove_release(codename, version) {
+                Ok(()) => {
+                    println!("removed {codename} {version}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(format!("release-rm failed: {e}")),
+            }
+        }
+        "releases" => match load_registry() {
+            Ok(rels) => {
+                for r in rels {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        r.codename,
+                        r.version,
+                        r.date,
+                        r.status.as_str(),
+                        r.notes
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("releases failed: {e}")),
+        },
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
