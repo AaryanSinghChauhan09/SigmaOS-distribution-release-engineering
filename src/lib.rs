@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn etc_overrides_usr() {
-        let _g = ENV_LOCK.lock().unwrap();
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
             "sigmaos-distrel-{}-{}",
             std::process::id(),
@@ -486,7 +486,7 @@ mod tests {
 
     #[test]
     fn registry_roundtrip() {
-        let _g = ENV_LOCK.lock().unwrap();
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
             "sigmaos-distrel-reg-{}-{}",
             std::process::id(),
