@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-distribution-release-engineering — distro release CLI.
 //!
 //! Commands:
