@@ -7,7 +7,7 @@ description = "Distribution Release Engineering"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-distribution-release-engineering"]
 depends_on = []
 
 [maturity]
