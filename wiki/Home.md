@@ -1,10 +1,10 @@
 # SigmaOS-distribution-release-engineering
 
-Distribution Release Engineering
+Distro release metadata.
 
 ## Overview
 
-`SigmaOS-distribution-release-engineering` — Distribution Release Engineering. It follows the fleet-wide
+`SigmaOS-distribution-release-engineering` — Distro release metadata.. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 

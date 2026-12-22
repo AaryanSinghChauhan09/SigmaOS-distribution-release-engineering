@@ -1,6 +1,6 @@
 # SigmaOS-distribution-release-engineering Component Wiki
 
-Distribution Release Engineering
+Distro release metadata.
 
 ## Component contract
 

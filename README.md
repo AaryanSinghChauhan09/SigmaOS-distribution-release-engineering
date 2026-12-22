@@ -1,6 +1,6 @@
 # SigmaOS-distribution-release-engineering
 
-- **Description:** Distribution Release Engineering
+- **Description:** Distro release metadata.
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~716 non-empty LOC
 - **Tests:** `tests/` present

@@ -3,7 +3,7 @@ name = "SigmaOS-distribution-release-engineering"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Distribution Release Engineering"
+description = "Distro release metadata."
 upstream = []
 
 [contract]

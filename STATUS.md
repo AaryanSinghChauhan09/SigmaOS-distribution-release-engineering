@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Distribution Release Engineering
+- **Description:** Distro release metadata.
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-distribution-release-engineering` · Version `0.1.0` · Kind `package_infra` · Category `Package Infrastructure`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
