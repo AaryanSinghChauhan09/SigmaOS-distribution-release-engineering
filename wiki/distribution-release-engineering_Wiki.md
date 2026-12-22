@@ -4,7 +4,7 @@ Distribution Release Engineering
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-distribution-release-engineering`
 - **Maturity:** Implemented
 - **Language:** rust
 
